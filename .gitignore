@@ -10,3 +10,4 @@ __pycache__/
 scripts/.parking_cache/
 .idea/
 .ruff_cache/
+.wrangler/

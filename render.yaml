@@ -15,3 +15,7 @@ services:
         value: "true"
       - key: SECURE_HSTS_SECONDS
         value: "31536000"
+      # Open-Meteo refuses Render's shared outbound IPs; set this to the
+      # ops/weather-proxy Worker URL (see README, Deploy).
+      - key: OPEN_METEO_URL
+        sync: false

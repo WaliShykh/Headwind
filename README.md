@@ -205,8 +205,11 @@ It writes `backend/planner/data/truck_parking.json.gz`; the add-on is offered on
 | Variable | Effect |
 |---|---|
 | `REDIS_URL` | Shared cache and quota counters, for more workers or instances |
+| `OPEN_METEO_URL` | Base URL for weather requests; point it at the weather proxy below on Render |
 | `OPEN_METEO_API_KEY` | Paid endpoint, which lifts the free quota and the app's guard |
 | `PLAN_BUDGET_S`, `MAX_CONCURRENT_PLANS`, `HEATMAP_MAX_CELLS` | Tuning |
+
+**Weather proxy.** Open-Meteo's free tier is limited per IP, and Render's outbound IPs are shared with many other apps, so from Render every weather request is refused with 429 before the app makes its first call (tested in the Oregon and Frankfurt regions). `ops/weather-proxy/` is a Cloudflare Worker that forwards only `GET /v1/forecast` to Open-Meteo, from Cloudflare's IPs. Deploy it with `cd ops/weather-proxy && npx wrangler deploy`, then set `OPEN_METEO_URL` on the Render service to the Worker's URL (`render.yaml` asks for it when the blueprint is created). An `OPEN_METEO_API_KEY` avoids the problem too, without the proxy.
 
 ## Known limits
 
