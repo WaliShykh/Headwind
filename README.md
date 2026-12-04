@@ -2,6 +2,8 @@
 
 Headwind helps a truck driver pick the safest of three routes. For every checkpoint along each route it looks up the forecast wind, rain and snow **at the time the truck will actually be there**, applies the risk and load-weight rules, and recommends a route. A 0–48 h forecast heatmap covers the whole trip corridor.
 
+![Minneapolis to Dallas with a 42,000 lb load: three routes on the map with summary tags, the recommended route coloured by risk at each checkpoint, the forecast risk field over Oklahoma and Texas, and the timeline at the trip's worst stretch](docs/images/plan.png)
+
 | | |
 |---|---|
 | **Stack** | Django 5 + DRF (API) · React 19 + Vite + TypeScript (UI) · MapLibre GL (map) |
@@ -98,6 +100,8 @@ Ranges include their lower edge. Where two ranges share an edge in the spec's ta
 - **Gusts** are shown, with a "gusty" tag at 45 mph or more, but never change a level: the spec's thresholds are for sustained wind.
 
 ### 5. Recommendation
+![The recommendation with its reason, the three route cards with drive time, distance, arrival and a risk strip each, and the start of the checkpoint table](docs/images/routes.png)
+
 Routes are compared on these keys, in order:
 
 1. Fewest **No travel** miles *(addition: a No travel mile is worse than a Severe one, and the spec's list doesn't mention them)*
@@ -115,7 +119,7 @@ Routes are compared on these keys, in order:
 - **Data:** for each hour from the departure hour to +48 h, every grid node's risk level (same rules and load as the checkpoints) and the wind, rain and snow behind it. All 49 hours arrive with the plan, so scrubbing never calls the network.
 - **Map:** a continuous field, interpolated in space and between hours and coloured by the spec's bands, so playback glides instead of stepping. Layers: Risk (load rules included), Wind, Rain and Snow. It is drawn into a single canvas.
 - **Timeline (the spec's 0–48 h slider):** an axis from the departure hour drives the field and a truck moving along the selected route by its checkpoint ETAs. Two rows show the level that truck meets each hour and the share of the corridor at Moderate or worse. Jump to departure, the worst stretch or arrival; drag, use the arrow keys (Shift for 6 h), or press Space to play.
-- **Route summaries:** each route has a tag on the map with its drive time, distance and miles by risk level, placed where it is clearest of the other routes.
+- **Route summaries:** each route has a tag on the map with its drive time, distance and miles by risk level, placed where it is clearest of the other routes and their tags.
 - **Leave later?** appears when the recommended route has High or worse miles. It makes real plans for departures 3, 6 and 12 hours later, reusing the cached routes and forecast.
 - **Share:** the trip's inputs live in the address, so a link reopens the same plan.
 - **Time zones:** every time is in the **origin's zone**, labelled the US way ("Fri 12:40 AM CST"), wherever the viewer is. Someone in Karachi planning Dallas → Houston types and reads Dallas time.
