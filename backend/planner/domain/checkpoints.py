@@ -30,10 +30,13 @@ def place_checkpoints(
                 points.append((m, d, "stop"))
     points.sort()
     out: list[CheckpointPlacement] = []
+    # The destination has no stretch ahead, so it shares the final one: its weather
+    # (sampled at arrival) covers the half driven just before arriving.
+    shared = (total - points[-1][0]) / 2
     for i, (m, d, kind) in enumerate(points):
-        nxt = points[i + 1][0] if i + 1 < len(points) else total
+        owned = points[i + 1][0] - m if i + 1 < len(points) else shared
         lat, lon = point_at(route.points, route.cum_mi, m)
-        out.append(CheckpointPlacement(index=i, mile=m, lat=lat, lon=lon, eta_offset_s=d, owned_mi=nxt - m, kind=kind))
+        out.append(CheckpointPlacement(index=i, mile=m, lat=lat, lon=lon, eta_offset_s=d, owned_mi=owned, kind=kind))
     lat, lon = route.points[-1]
     out.append(
         CheckpointPlacement(
@@ -42,7 +45,7 @@ def place_checkpoints(
             lat=lat,
             lon=lon,
             eta_offset_s=route.duration_s,
-            owned_mi=0.0,
+            owned_mi=shared,
             kind="destination",
         )
     )

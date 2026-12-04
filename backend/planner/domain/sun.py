@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import math
 
+# Dark = after civil dusk and before civil dawn (sun more than 6° below the
+# horizon): headlights needed, the usual line for "night driving".
 DARK_BELOW_DEG = -6.0
 
 

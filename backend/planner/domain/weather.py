@@ -37,6 +37,9 @@ def _lerp(values: Sequence[float | None], i: int, t: float) -> float | None:
 Raw = tuple[float, float | None, float, float]
 
 
+# Wind is an instantaneous value at the top of the hour. Precipitation at hour
+# T is the total over the hour *before* T, so it describes the moment T - 30
+# min: precipitation is looked up half an hour later than wind.
 PRECIP_LAG_S = 1800
 
 
@@ -62,6 +65,9 @@ def _raw_at(series: HourlySeries, epoch: float) -> Raw | None:
 
 
 def _rounded(wind: float, gust: float | None, rain: float, snow: float) -> WeatherSample:
+    # Round to the precision the UI shows (wind 0.1 mph, precipitation 0.01
+    # in/hr) before classifying, so the number on screen is exactly the
+    # number judged: "55.0 mph" is always No Travel, "1.00 in/hr" always Severe.
     return WeatherSample(
         wind_mph=round(wind, 1),
         gust_mph=None if gust is None else round(gust, 1),

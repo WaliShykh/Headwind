@@ -84,6 +84,8 @@ function TimeDockInner({ heatmap, route, departure, destinationLabel, hour, onHo
   const corridor = useMemo(() => corridorByHour(heatmap), [heatmap])
   const peak = Math.max(0.25, ...corridor.map((c) => c.share.reduce((a, b) => a + b, 0)))
   const depHour = hourOf(heatmap.start, departure)
+  // Arrival from the route's own times: with driving-hour stops it is later
+  // than departure + drive time.
   const arrHour = route ? hourOf(heatmap.start, tripSpan(route).to) : Infinity
   useEffect(() => {
     driveRef.current = [depHour, arrHour]
@@ -92,6 +94,8 @@ function TimeDockInner({ heatmap, route, departure, destinationLabel, hour, onHo
     const at = route ? worstMoment(route) : null
     return at === null ? -1 : hourOf(heatmap.start, at)
   }, [route, heatmap.start])
+  // The PDF's 0–48 hour scale, counted from the departure hour; a multi-day
+  // trip (driving-hour stops) gets a longer scale in whole days.
   const ticks = useMemo(() => {
     const step = max > 48 ? 24 : 12
     return Array.from({ length: Math.floor(max / step) + 1 }, (_, i) => i * step)

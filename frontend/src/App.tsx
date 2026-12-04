@@ -16,6 +16,7 @@ import { fromSearch, toSearch } from './lib/share'
 import { hourOf, truckAt } from './lib/timeline'
 import type { FieldLayer } from './map/field'
 
+// The map library is most of the bundle: load it in parallel with first paint.
 const MapView = lazy(() => import('./map/MapView').then((m) => ({ default: m.MapView })))
 
 const WARNING_TEXT: Partial<Record<PlanWarning, (plan: TripPlan) => string>> = {
@@ -92,8 +93,12 @@ export default function App() {
   const abortRef = useRef<AbortController | null>(null)
   const [lastReq, setLastReq] = useState<TripPlanRequest | null>(linked)
   const [planReq, setPlanReq] = useState<TripPlanRequest | null>(null)
+  // Trip time: the shown plan's times are in the zone of the origin it was
+  // planned from (editing the form afterwards doesn't relabel it).
   const tripZone = usePlaceZone(planReq?.origin)
   const tz = tripZone.tz
+  // Times are never shown in the browser's stand-in zone: until the lookup
+  // answers (milliseconds), the plan waits behind the loading placeholder.
   const zoneReady = !tripZone.pending
   const [formSync, setFormSync] = useState<{ req: TripPlanRequest; nonce: number } | null>(() =>
     linked ? { req: linked, nonce: 1 } : null,
@@ -103,6 +108,8 @@ export default function App() {
     getAddons().then(setOffered)
   }, [])
 
+  // A re-plan from "Best time to leave" keeps the route it was judged on
+  // (route ids follow drive time, so they're the same routes at any hour).
   const keepRouteRef = useRef<{ id: string; departure: string } | null>(null)
   const show = useCallback((p: TripPlan, req: TripPlanRequest) => {
     setPlan(p)

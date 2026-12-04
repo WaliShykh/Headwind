@@ -90,7 +90,8 @@ def test_owned_miles_sum_to_route_length(miles, interval):
     cps = place_checkpoints(r, interval)
     assert sum(c.owned_mi for c in cps) == pytest.approx(r.distance_mi, abs=1e-6)
     assert cps[0].mile == 0 and cps[-1].mile == pytest.approx(r.distance_mi)
-    assert cps[-1].owned_mi == 0
+    final = r.distance_mi - cps[-2].mile
+    assert cps[-2].owned_mi == pytest.approx(final / 2) and cps[-1].owned_mi == pytest.approx(final / 2)
 
 
 def test_exact_multiple_has_no_zero_length_interval_checkpoint():
@@ -103,7 +104,16 @@ def test_exact_multiple_has_no_zero_length_interval_checkpoint():
 def test_route_shorter_than_interval():
     r = straight_route(10)
     cps = place_checkpoints(r, 25)
-    assert [c.owned_mi for c in cps] == [pytest.approx(r.distance_mi), 0]
+    assert [c.owned_mi for c in cps] == [pytest.approx(r.distance_mi / 2), pytest.approx(r.distance_mi / 2)]
+
+
+@pytest.mark.parametrize("miles,interval,full", [(60, 25, 2), (49.9, 50, 0)])
+def test_destination_weather_covers_the_second_half_of_the_final_stretch(miles, interval, full):
+    r = straight_route(miles)
+    cps = place_checkpoints(r, interval)
+    half = (r.distance_mi - full * interval) / 2
+    assert [c.owned_mi for c in cps] == [pytest.approx(o) for o in [interval] * full + [half, half]]
+    assert cps[-1].kind == "destination"
 
 
 def test_eta_uses_provider_times_not_constant_speed():

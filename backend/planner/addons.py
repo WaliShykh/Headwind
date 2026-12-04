@@ -6,6 +6,8 @@ from django.conf import settings
 
 from .domain.hos import HosState
 
+# id -> (version, requires). Bump a version when its output changes meaning:
+# it is part of the plan cache key.
 ADDONS: dict[str, tuple[int, tuple[str, ...]]] = {
     "hos": (1, ()),
     "parking": (1, ("hos",)),

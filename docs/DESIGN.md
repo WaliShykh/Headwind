@@ -32,7 +32,7 @@ No database: a plan is a pure function of (inputs, forecast), cached by request 
 
 - `RiskLevel`: Low 0 < Moderate 1 < High 2 < Severe 3 < No Travel 4.
 - Checkpoint risk = max(wind, rain, snow), then `max(base, load floor)`. Load rules only ever raise a level.
-- `Σ miles_by_level + unknown_mi == distance_mi`. Each checkpoint owns `[m_k, min(m_k + I, D))`. The destination checkpoint owns 0 mi; it can raise `max_risk` but adds no miles.
+- `Σ miles_by_level + unknown_mi == distance_mi`. Each checkpoint owns the stretch ahead of it, `[m_k, m_k+1)`, except the final stretch, which the last checkpoint and the destination split in half: the destination's sample (at arrival) covers the half driven just before arriving. No sampled checkpoint is left out of the miles.
 - An ETA is the router's own cumulative drive time at that point, never distance ÷ a constant speed.
 - Inputs: origin and destination at least 1 mi and at most 3,000 mi apart (great-circle), departure within [now − 1 h, now + 7 d] and carrying a UTC offset, coordinates finite.
 
@@ -62,11 +62,13 @@ Ranges include their lower edge; at an edge shared in the spec's table the highe
 
 ### Recommendation
 
-Sort key: `(no_travel_mi, severe_mi, high_mi + unknown_mi, avg_risk, minutes)`.
+Sort key: `(no_travel_mi, severe_mi, high_mi + unknown_mi, avg_risk, seconds)`.
+
+- **Average risk over the trip:** `avg_risk = Σ(level × miles) / trip_mi`, where `trip_mi` is the shortest route's length and is the same for every route (unforecast miles weigh 4). Dividing by each route's own length would reward a detour that adds safe miles: three routes with identical weather would rank by length, longest first.
 
 - **No Travel miles first:** a No Travel mile is strictly worse than a Severe one, and the spec's list omits them.
 - **Unforecast miles count as High:** a mile without a forecast isn't known to be safe. A route with gaps can't beat a known-clean one, and can't lose to a known No Travel route either.
-- **Rounding:** miles compared at 0.1 mi, average risk at 0.001, so float noise never decides.
+- **No tolerance:** every value is compared exactly; only floating-point noise below 10⁻⁶ is ignored. Times are compared in whole seconds. The API returns the same precision, so `verify_plan.py` reproduces the decision exactly.
 - **Reason:** `recommendation.reason` names the first key that differs from the runner-up.
 - **Checked against the PDF alone.** `tests/domain/test_ranking_pdf.py` writes the PDF's four-item list with no code shared with `ranking.py` and checks 20,000 random route sets: whenever every mile has a forecast and none is No Travel, the app picks a route the PDF's list ranks first. Each criterion has a case where it alone decides, and each addition has its own test. `scripts/verify_plan.py` repeats the check on live plans.
 - **Advisories:** `ALL_ROUTES_NO_TRAVEL` (suggest a later departure) and `INCOMPLETE_WEATHER`.

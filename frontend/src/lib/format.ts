@@ -1,7 +1,16 @@
 const nf0 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
 
 export function formatMiles(mi: number): string {
-  return `${nf0.format(mi)} mi`
+  return mi > 0 && mi < 0.5 ? '<1 mi' : `${nf0.format(mi)} mi`
+}
+
+export function formatRiskPair(a: number, b: number): [string, string] {
+  for (let dp = 2; dp <= 6; dp++) {
+    const x = a.toFixed(dp)
+    const y = b.toFixed(dp)
+    if (x !== y && (Number(x) || !a) && (Number(y) || !b)) return [x, y]
+  }
+  return [String(a), String(b)]
 }
 
 export function formatDuration(seconds: number): string {
@@ -16,6 +25,9 @@ export function formatLb(lb: number): string {
   return `${nf0.format(lb)} lb`
 }
 
+// Times: always US English (12-hour clock, "CST"-style zone names) and always
+// in an explicit zone, never the browser's by accident. A non-US browser
+// locale would otherwise print "GMT-6" and a 24-hour clock.
 const formatters = new Map<string, Intl.DateTimeFormat>()
 function fmt(tz: string, opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   const key = `${tz}|${JSON.stringify(opts)}`

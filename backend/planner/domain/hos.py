@@ -78,6 +78,8 @@ def build_schedule(total_drive_s: float, state: HosState, leads: Sequence[float]
             "window_14h": WINDOW_S - window,
             "break_8h": BREAK_AFTER_S - since_break,
         }
+        # Most binding limit; on a tie the longer stop wins (a rest also
+        # satisfies the break, a restart also satisfies the rest).
         limit = min(to_limit, key=lambda k: (to_limit[k], list(to_limit).index(k)))
         run = max(0.0, to_limit[limit])
         remaining = total_drive_s - d

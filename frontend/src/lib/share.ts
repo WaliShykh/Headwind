@@ -94,7 +94,8 @@ export function fromSearch(search: string): TripPlanRequest | null {
   const origin = parsePlace(q.get('from'))
   const destination = parsePlace(q.get('to'))
   const leave = q.get('leave')
-  const load = Number(q.get('load'))
+  const rawLoad = q.get('load')?.trim()
+  const load = rawLoad ? Number(rawLoad) : NaN
   const every = Number(q.get('every'))
   if (!origin || !destination || !leave || Number.isNaN(Date.parse(leave))) return null
   if (!Number.isInteger(load) || load < 0 || load > 80_000 || !INTERVALS.includes(every)) return null

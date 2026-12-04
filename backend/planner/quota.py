@@ -19,6 +19,8 @@ def reserve(name: str, limits: dict[int, int], n: int = 1) -> bool:
             used = n
         taken.append(key)
         if used > limit:
+            # Nothing is called: give every window its share back, or refused
+            # attempts would keep a window full and count against the others.
             for k in taken:
                 with contextlib.suppress(ValueError):
                     cache.decr(k, n)

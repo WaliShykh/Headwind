@@ -16,6 +16,8 @@ def env_bool(name: str, default: bool = False) -> bool:
 
 
 DEBUG = env_bool("DJANGO_DEBUG", False)
+# The app signs nothing (no sessions, no auth), so an ephemeral random key is a
+# safe default; set DJANGO_SECRET_KEY anyway in production.
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or __import__("secrets").token_urlsafe(50)
 
 ALLOWED_HOSTS = [
@@ -96,6 +98,9 @@ REST_FRAMEWORK = {
         "plans": os.environ.get("THROTTLE_PLANS", "20/min"),
         "geocode": os.environ.get("THROTTLE_GEOCODE", "90/min"),
     },
+    # Closed by default: 0 keys throttles on the socket address. None (DRF's
+    # default) would key on the whole client-sent X-Forwarded-For, which any
+    # client can forge to dodge the limits. Behind a proxy set the hop count.
     "NUM_PROXIES": int(os.environ.get("TRUSTED_PROXIES") or 0),
     "EXCEPTION_HANDLER": "planner.api.errors.exception_handler",
 }
@@ -118,11 +123,20 @@ PLANNER = {
     "WEATHER_BATCH_SIZE": 100,
     "WEATHER_CONCURRENCY": 4,
     "HEATMAP_MAX_CELLS": int(os.environ.get("HEATMAP_MAX_CELLS", "180")),
+    # Locations per window (seconds -> limit) this app may ask Open-Meteo for:
+    # ~90% of the free tier's 600/min, 5,000/h, 10,000/day. A plan that would
+    # exceed them answers WEATHER_RATE_LIMITED without calling. Not applied
+    # with an API key (paid plans have their own, much larger limits).
     "OPEN_METEO_QUOTA": {} if os.environ.get("OPEN_METEO_API_KEY") else {60: 540, 3600: 4500, 86400: 9000},
     "PHOTON_QUOTA": {60: int(os.environ.get("PHOTON_PER_MIN", "120"))},
     "MAX_ROUTE_MI": 3000,
+    # A plan (routes + weather) must finish within this many seconds; routing
+    # gets the budget minus WEATHER_RESERVE_S. Keep below gunicorn's --timeout.
     "PLAN_BUDGET_S": float(os.environ.get("PLAN_BUDGET_S", "25")),
     "WEATHER_RESERVE_S": float(os.environ.get("WEATHER_RESERVE_S", "8")),
+    # Uncached plans computed at once. Plan compute is CPU-bound under the GIL,
+    # so more than ~2 per CPU only makes every plan slower; the other gunicorn
+    # threads stay free for cached plans, geocoding and health checks.
     "MAX_CONCURRENT_PLANS": int(os.environ.get("MAX_CONCURRENT_PLANS", "2")),
     "ADDONS_ENABLED": os.environ.get("ADDONS_ENABLED", "hos,parking,departure_window,night"),
     "ADDON_BUDGET_MS": int(os.environ.get("ADDON_BUDGET_MS", "2000")),

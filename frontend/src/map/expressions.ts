@@ -1,16 +1,24 @@
 import type { ExpressionSpecification } from 'maplibre-gl'
 import type { Checkpoint } from '../api/types'
 import { NIGHT, riskColor } from '../lib/risk'
+import { stretchStart } from '../lib/timeline'
 
 const CLEAR = 'rgba(0,0,0,0)'
 
-export function routeGradient(checkpoints: Checkpoint[], distanceMi: number, drawn = 1): ExpressionSpecification {
+type Progress = (mile: number) => number
+
+export function routeGradient(
+  checkpoints: Checkpoint[],
+  distanceMi: number,
+  drawn = 1,
+  progress: Progress = (mi) => mi / distanceMi,
+): ExpressionSpecification {
   const owning = checkpoints.filter((c) => c.owned_mi > 0)
   const stops: [number, string][] = []
   if (owning.length > 0 && distanceMi > 0) {
     let last = 0
     for (const cp of owning.slice(1)) {
-      const f = Math.min(1, cp.mile / distanceMi)
+      const f = Math.min(1, progress(stretchStart(cp)))
       if (f <= last) continue
       stops.push([f, riskColor(cp.risk)])
       last = f
@@ -20,7 +28,12 @@ export function routeGradient(checkpoints: Checkpoint[], distanceMi: number, dra
   return stepGradient(first, stops, drawn)
 }
 
-export function nightCasing(checkpoints: Checkpoint[], distanceMi: number, drawn = 1): ExpressionSpecification {
+export function nightCasing(
+  checkpoints: Checkpoint[],
+  distanceMi: number,
+  drawn = 1,
+  progress: Progress = (mi) => mi / distanceMi,
+): ExpressionSpecification {
   const owning = checkpoints.filter((c) => c.owned_mi > 0)
   const tone = (c?: Checkpoint) => (c?.dark ? NIGHT : '#ffffff')
   const stops: [number, string][] = []
@@ -28,7 +41,7 @@ export function nightCasing(checkpoints: Checkpoint[], distanceMi: number, drawn
   let prev = tone(owning[0])
   if (distanceMi > 0) {
     for (const cp of owning.slice(1)) {
-      const f = Math.min(1, cp.mile / distanceMi)
+      const f = Math.min(1, progress(stretchStart(cp)))
       if (f <= last || tone(cp) === prev) continue
       stops.push([f, tone(cp)])
       prev = tone(cp)

@@ -86,6 +86,8 @@ class Checkpoint:
     eta_utc: datetime
     weather: WeatherSample | None
     assessment: Assessment | None
+    # When the truck leaves this point to drive the stretch it owns: later
+    # than eta_utc only when an HOS stop is taken here. Weather is judged then.
     depart_utc: datetime | None = None
 
     @property

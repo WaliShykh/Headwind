@@ -13,18 +13,26 @@ export interface TruckState {
 
 const leaveOf = (cp: Checkpoint) => Date.parse(cp.depart ?? cp.eta)
 
+// The destination owns the second half of the final stretch (see checkpoints.py).
+export const stretchStart = (cp: Checkpoint) => (cp.kind === 'destination' ? cp.mile - cp.owned_mi : cp.mile)
+
 function stretches(route: RouteOption) {
   const cps = route.checkpoints
   const out: { cp: Checkpoint; from: number; to: number; startMile: number; endMile: number }[] = []
   for (let i = 0; i < cps.length - 1; i++) {
-    if (cps[i].owned_mi <= 0) continue
-    out.push({
-      cp: cps[i],
-      from: leaveOf(cps[i]),
-      to: Date.parse(cps[i + 1].eta),
-      startMile: cps[i].mile,
-      endMile: cps[i + 1].mile,
-    })
+    const a = cps[i]
+    const b = cps[i + 1]
+    const from = leaveOf(a)
+    const to = Date.parse(b.eta)
+    if (b.kind === 'destination' && b.owned_mi > 0 && b.mile > a.mile) {
+      const midMile = Math.max(a.mile, stretchStart(b))
+      const mid = from + ((to - from) * (midMile - a.mile)) / (b.mile - a.mile)
+      if (a.owned_mi > 0) out.push({ cp: a, from, to: mid, startMile: a.mile, endMile: midMile })
+      out.push({ cp: b, from: mid, to, startMile: midMile, endMile: b.mile })
+      continue
+    }
+    if (a.owned_mi <= 0) continue
+    out.push({ cp: a, from, to, startMile: a.mile, endMile: b.mile })
   }
   return out
 }
@@ -136,19 +144,24 @@ function miles(a: [number, number], b: [number, number]): number {
 export class RouteTrack {
   readonly coords: [number, number][]
   private readonly cum: Float64Array
+  private readonly merc: Float64Array
   private readonly scale: number
 
   constructor(route: RouteOption) {
     this.coords = decodePolyline(route.geometry) as [number, number][]
-    this.cum = new Float64Array(this.coords.length)
-    for (let i = 1; i < this.coords.length; i++) this.cum[i] = this.cum[i - 1] + miles(this.coords[i - 1], this.coords[i])
-    const len = this.cum[this.coords.length - 1] || 1
+    const n = this.coords.length
+    this.cum = new Float64Array(n)
+    this.merc = new Float64Array(n)
+    for (let i = 1; i < n; i++) {
+      this.cum[i] = this.cum[i - 1] + miles(this.coords[i - 1], this.coords[i])
+      this.merc[i] = this.merc[i - 1] + mercatorLength(this.coords[i - 1], this.coords[i])
+    }
+    const len = this.cum[n - 1] || 1
     this.scale = len / Math.max(route.distance_mi, 1e-6)
   }
 
-  at(mile: number): { lngLat: [number, number]; bearing: number } {
+  private locate(mile: number): { lo: number; hi: number; f: number } {
     const c = this.coords
-    if (c.length < 2) return { lngLat: c[0] ?? [0, 0], bearing: 0 }
     const d = Math.min(Math.max(mile * this.scale, 0), this.cum[c.length - 1])
     let lo = 0
     let hi = c.length - 1
@@ -158,7 +171,23 @@ export class RouteTrack {
       else hi = mid
     }
     const seg = this.cum[hi] - this.cum[lo]
-    const f = seg > 0 ? (d - this.cum[lo]) / seg : 0
+    return { lo, hi, f: seg > 0 ? (d - this.cum[lo]) / seg : 0 }
+  }
+
+  // The map's line-progress runs along the drawn line in Mercator space, not in
+  // road miles: convert, or colour changes drift from their checkpoints.
+  progress(mile: number): number {
+    const n = this.coords.length
+    const total = n > 1 ? this.merc[n - 1] : 0
+    if (total <= 0) return 0
+    const { lo, hi, f } = this.locate(mile)
+    return (this.merc[lo] + (this.merc[hi] - this.merc[lo]) * f) / total
+  }
+
+  at(mile: number): { lngLat: [number, number]; bearing: number } {
+    const c = this.coords
+    if (c.length < 2) return { lngLat: c[0] ?? [0, 0], bearing: 0 }
+    const { lo, hi, f } = this.locate(mile)
     const a = c[lo]
     const b = c[hi]
     const lngLat: [number, number] = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
@@ -171,4 +200,9 @@ export class RouteTrack {
 
 export function hourOf(heatmapStart: string, at: string | number): number {
   return ((typeof at === 'number' ? at : Date.parse(at)) - Date.parse(heatmapStart)) / HOUR
+}
+
+function mercatorLength(a: [number, number], b: [number, number]): number {
+  const y = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360))
+  return Math.hypot(((b[0] - a[0]) * Math.PI) / 180, y(b[1]) - y(a[1]))
 }

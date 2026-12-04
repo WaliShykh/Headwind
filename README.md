@@ -66,7 +66,7 @@ make lint    # ruff check + ruff format --check, oxlint
 
 ### 2. Checkpoints and ETAs
 - **Placement:** checkpoints sit at mile 0, I, 2I, … plus one at the destination.
-- **Miles counted:** each checkpoint covers the stretch ahead of it, so miles at each risk level add up exactly to the route length.
+- **Miles counted:** each checkpoint covers the stretch ahead of it. The destination has no stretch ahead, so it shares the final one: the last checkpoint covers its first half and the destination, at its arrival time, the second half. Every sampled checkpoint counts, and miles at each risk level add up exactly to the route length.
 - **ETA:** taken from the router's own per-segment travel times, so slow city miles and fast interstate miles land at the right time.
 
 ### 3. Weather
@@ -100,10 +100,10 @@ Routes are compared on these keys in order:
 1. Fewest **No travel** miles *(addition: a No travel mile is worse than a Severe one, and the spec's list doesn't mention them)*
 2. Fewest Severe miles
 3. Fewest High miles, **counting miles without a forecast as High** *(addition: an unforecast mile isn't known to be safe)*
-4. Lowest mile-weighted average risk (Low 0 … No travel 4)
+4. Lowest average risk over the trip: each route's risk-miles (Low 0 … No travel 4, unforecast 4) divided by the same trip length, the shortest route's. A plain per-route average would let a longer route dilute the same bad weather with extra safe miles and win on length alone.
 5. Shortest drive time
 
-- **Rounding:** miles are compared at 0.1 mi, so floating-point noise never decides.
+- **No tolerance:** values are compared exactly (only floating-point noise below a millionth is ignored), so 0.04 Severe miles lose to none. The reason text shows as many decimals as it takes to show the difference.
 - **Checked against the PDF.** A test writes the PDF's four rules on their own, sharing no code with the app, and checks 20,000 random sets of routes: whenever every mile has a forecast and none is No travel, the app picks the route the PDF's list puts first. The two additions only act where the PDF's list is silent.
 - **Explanation:** the UI names the first key that differs between the best route and the runner-up, e.g. *"fewer Severe miles (0 vs 10)"*.
 - **When every route is bad:** if every route has No travel miles, the UI suggests leaving later.
@@ -167,7 +167,7 @@ The script writes `backend/planner/data/truck_parking.json.gz`. The parking add-
 - **Response fields:**
   - `routes[]`: geometry, summary, and checkpoints with ETA, weather, risk and reasons.
   - `recommended_route_id`, `recommendation.reason`, `warnings[]`.
-  - `heatmap`: `cells: [lat, lon, levels[], wind_mph[], rain[], snow[]]`, one value per hour; rain and snow in hundredths of an inch per hour; `-1` means no forecast.
+  - `heatmap`: `cells: [lat, lon, levels[], wind_mph[], rain[], snow[]]`, one value per hour; wind in whole mph rounded down (so the colour band always matches the checkpoints' classification), rain and snow in hundredths of an inch per hour; `-1` means no forecast.
   - `meta`: `timings`, `plan_key`, `computed_by_request_id`, `weather_grid_mi`.
 - **Add-ons (optional):** `"addons": {"hos": {"enabled": true, "driven_today_h": 0, "window_used_h": 0, "since_break_h": 0, "cycle_used_h": 0, "cycle": "70_8", "placement": "weather"}, "parking": {"enabled": true}, "departure_window": {"enabled": true}, "night": {"enabled": true}}`. Hours are rounded to quarter hours; driven ≤ 11, on duty ≤ 14 and ≥ driven, since a break ≤ 8 and ≤ driven, cycle ≤ 70 (60). An unknown add-on, a bad clock, parking without HOS, or an add-on this server doesn't offer is a 422 with field details. Output appears only for add-ons that are on: `routes[].hos` (stops, door-to-door time, arrival), checkpoint `depart`/`kind`, `routes[].night` and checkpoint `dark`, and a top-level `addons` block (`departure_window`, parking attribution). Each `departure_window` hour has the best route's figures at the top level and every route's under `by_route` (add-on version 2).
 - **Error envelope:** every error returns `{"error": {"code", "message", "request_id", "details?"}}`.

@@ -50,11 +50,6 @@ function toPickerValue(v: string) {
 }
 const MAX_LOAD = 80_000
 
-const EXAMPLE = {
-  origin: { label: 'Dallas, Texas, United States', lat: 32.7763, lon: -96.7969 },
-  destination: { label: 'Houston, Texas, United States', lat: 29.7589, lon: -95.3677 },
-}
-
 function departureError(dep: Date | null, now: number): string | undefined {
   if (!dep || Number.isNaN(dep.getTime())) return 'Choose a departure date and time.'
   if (dep.getTime() < now - 3600_000 || dep.getTime() > now + 7 * 24 * 3600_000)
@@ -72,6 +67,8 @@ function TripFormInner({ busy, serverErrors, onSubmit, sync, offered = NO_ADDONS
   const [interval, setInterval] = useState<(typeof INTERVALS)[number]>(25)
   const [addons, setAddons] = useState<AddonsRequest>({})
   const [touched, setTouched] = useState(false)
+  // "Now" for the departure-range check: set when the form opens and on each
+  // submit, so rendering stays pure.
   const [checkedAt, setCheckedAt] = useState(() => Date.now())
 
   const [syncedNonce, setSyncedNonce] = useState<number | null>(null)
@@ -100,8 +97,9 @@ function TripFormInner({ busy, serverErrors, onSubmit, sync, offered = NO_ADDONS
   const local: FieldErrors = {}
   if (!origin) local.origin = 'Pick a starting point from the suggestions.'
   if (!destination) local.destination = 'Pick a destination from the suggestions.'
-  const loadNum = Number(load)
-  if (!Number.isInteger(loadNum) || loadNum < 0 || loadNum > MAX_LOAD) local.load_lb = 'Enter a whole number from 0 (empty) to 80,000 lb.'
+  const loadNum = load.trim() ? Number(load) : NaN
+  if (!load.trim()) local.load_lb = 'Enter the load weight (0 for an empty truck).'
+  else if (!Number.isInteger(loadNum) || loadNum < 0 || loadNum > MAX_LOAD) local.load_lb = 'Enter a whole number from 0 (empty) to 80,000 lb.'
   const depDate = useMemo(() => departureInstant(departureField, tz, checkedAt), [departureField, tz, checkedAt])
   const skipped = departureField.kind === 'wall' && isSkippedWall(departure, tz)
   const depError = departureError(depDate, checkedAt)
@@ -119,6 +117,8 @@ function TripFormInner({ busy, serverErrors, onSubmit, sync, offered = NO_ADDONS
   const hosInvalid = invalidHos(sendAddons)
   const shown: FieldErrors = { ...(touched ? local : {}), ...serverErrors }
 
+  // The typed time is read in the origin's zone. If the lookup is still
+  // loading, wait for it rather than read the time in the browser's zone.
   async function tripZone(): Promise<string> {
     return zone.pending && origin ? (await zoneOf(origin)).tz : tz
   }
@@ -146,6 +146,8 @@ function TripFormInner({ busy, serverErrors, onSubmit, sync, offered = NO_ADDONS
     }
   }
 
+  // Switching an add-on on or off while a plan is shown re-plans right away.
+  // Editing the driver's clocks doesn't (that waits for "Plan routes").
   async function changeAddons(next: AddonsRequest) {
     setAddons(next)
     if (!applyAddonsNow) return
@@ -172,19 +174,6 @@ function TripFormInner({ busy, serverErrors, onSubmit, sync, offered = NO_ADDONS
           </svg>
         </Button>
       </div>
-      {!origin && !destination && (
-        <button
-          type="button"
-          className="link-button example"
-          onClick={() => {
-            setOrigin(EXAMPLE.origin)
-            setDestination(EXAMPLE.destination)
-          }}
-        >
-          Fill in an example: Dallas to Houston
-        </button>
-      )}
-
       <DatePicker
         className="field"
         value={toPickerValue(departure)}

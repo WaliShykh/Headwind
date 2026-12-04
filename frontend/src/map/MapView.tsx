@@ -10,6 +10,8 @@ import {
   Popup,
   setWorkerUrl,
 } from 'maplibre-gl'
+// maplibre v6 resolves its worker next to its own module by default, which
+// breaks once bundled. Ship the (self-contained) worker as a hashed asset.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import type { FeatureCollection, LineString } from 'geojson'
 import 'maplibre-gl/dist/maplibre-gl.css'
@@ -650,9 +652,11 @@ export function MapView({
     ;(map.getSource('stops') as GeoJSONSource).setData(route ? stopFeatures(route, tz) : EMPTY)
     if (!route) return
 
+    const along = new RouteTrack(route)
+    const progress = (mi: number) => along.progress(mi)
     const setDrawn = (p: number) => {
-      map.setPaintProperty('selected-line', 'line-gradient', routeGradient(route.checkpoints, route.distance_mi, p))
-      map.setPaintProperty('selected-casing', 'line-gradient', nightCasing(route.checkpoints, route.distance_mi, p))
+      map.setPaintProperty('selected-line', 'line-gradient', routeGradient(route.checkpoints, route.distance_mi, p, progress))
+      map.setPaintProperty('selected-casing', 'line-gradient', nightCasing(route.checkpoints, route.distance_mi, p, progress))
     }
     const showRest = (on: boolean) => {
       map.setPaintProperty('checkpoints', 'circle-opacity', on ? 1 : 0)
@@ -667,6 +671,8 @@ export function MapView({
       showRest(true)
       return
     }
+    // One orchestrated moment: the route draws from origin to destination
+    // (in step with the cards' strips), then checkpoints and alternatives appear.
     const duration = isNewPlan ? DRAW_MS.plan : DRAW_MS.select
     showRest(false)
     setDrawn(0)

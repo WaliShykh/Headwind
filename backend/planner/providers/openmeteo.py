@@ -11,6 +11,8 @@ from ..errors import UpstreamError
 from .base import parsing, request_json
 
 NAME = "open-meteo"
+# "rain" is large-scale rain only; convective rain (thunderstorms, the heavy
+# rates) is reported separately as "showers", so both are requested and summed.
 HOURLY = "wind_speed_10m,wind_gusts_10m,rain,showers,snowfall"
 
 
@@ -18,6 +20,8 @@ def _epoch(iso_minute: str) -> int:
     return int(datetime.fromisoformat(iso_minute).replace(tzinfo=UTC).timestamp())
 
 
+# Units we rely on (requested with precipitation_unit=inch). Checked so a
+# silent API change can't turn centimetres of snow into inches.
 _EXPECTED_UNITS = {"rain": "inch", "showers": "inch", "snowfall": "inch"}
 
 

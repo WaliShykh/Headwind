@@ -9,8 +9,12 @@ from ..errors import UpstreamError
 from .base import parsing, request_json
 
 LB_TO_TONNES = 0.000453592
+# Valhalla's truck `weight` is gross vehicle weight; the user enters cargo.
+# A typical empty tractor + 53 ft trailer weighs about 35,000 lb.
 TRUCK_TARE_LB = 35_000
 _NO_ROUTE_CODES = {170, 171, 172, 442, 443}
+# 154: the server's limit on the straight-line distance between successive
+# locations (summed). The public instance allows 1,500 km for every costing.
 _DISTANCE_LIMIT_CODE = 154
 
 NAME = "valhalla"
@@ -47,6 +51,7 @@ def fetch_routes(
     chain = [(origin.lat, origin.lon)] + ([via] if via else []) + [(destination.lat, destination.lon)]
     if locations_distance_mi(chain) > limit:
         if via and all(locations_distance_mi(chain[i : i + 2]) <= limit for i in range(2)):
+            # Each leg fits the server limit on its own: route them separately.
             v = Place(via[0], via[1])
             first = fetch_routes(origin, v, load_lb, alternates=0)[0]
             second = fetch_routes(v, destination, load_lb, alternates=0)[0]

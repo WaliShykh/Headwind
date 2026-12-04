@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Checkpoint } from '../api/types'
 import { routeGradient } from '../map/expressions'
-import { formatDuration, formatMiles } from './format'
+import { formatDuration, formatMiles, formatRiskPair } from './format'
 import { defaultDepartureWall } from './tz'
 import { decodePolyline } from './polyline'
 import { RISK_COLOR, describeDrivers } from './risk'
@@ -27,6 +27,13 @@ describe('routeGradient', () => {
     expect(g).toEqual(['step', ['line-progress'], RISK_COLOR.low, 25 / 70, RISK_COLOR.severe, 50 / 70, RISK_COLOR.low])
   })
 
+  it('colours the second half of the final stretch with the destination', () => {
+    const dest: Checkpoint = { ...cp(70, 10, 'no_travel'), kind: 'destination' }
+    const g = routeGradient([cp(0, 25, 'low'), cp(25, 25, 'low'), cp(50, 10, 'low'), dest], 70)
+    expect(g.slice(-2)).toEqual([60 / 70, RISK_COLOR.no_travel])
+    expect(g).not.toContain(1)
+  })
+
   it('falls back to a solid colour for single-segment routes', () => {
     const g = routeGradient([cp(0, 8, 'high'), cp(8, 0, 'low')], 8)
     expect(g[0]).toBe('interpolate')
@@ -44,6 +51,11 @@ describe('format', () => {
     expect(formatDuration(2700)).toBe('45 min')
     expect(formatDuration(7200)).toBe('2 h')
     expect(formatMiles(1017.3)).toBe('1,017 mi')
+    expect(formatMiles(0.04)).toBe('<1 mi')
+    expect(formatMiles(0)).toBe('0 mi')
+    expect(formatRiskPair(0.004, 0.006)).toEqual(['0.004', '0.006'])
+    expect(formatRiskPair(1.25, 0.5)).toEqual(['1.25', '0.50'])
+    expect(formatRiskPair(0, 0.00001)).toEqual(['0.00000', '0.00001'])
   })
 
   it('defaults departure to the next whole hour at least 30 min away', () => {

@@ -117,6 +117,7 @@ class TripPlanRequestSerializer(serializers.Serializer):
     origin = PlaceSerializer()
     destination = PlaceSerializer()
     departure = AwareDateTimeField()
+    # 0 is an empty truck (driving back to base): a real trip, light by the load rules.
     load_lb = serializers.IntegerField(min_value=0, max_value=MAX_LOAD_LB)
     interval_mi = serializers.ChoiceField(choices=[10, 25, 50])
     addons = AddonsSerializer(required=False)

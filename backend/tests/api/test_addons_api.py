@@ -51,7 +51,7 @@ def test_with_add_ons_off_the_plan_and_its_cache_key_are_unchanged(client):
     plain = post(client, body).json()
     off = post(client, {**body, "addons": {"hos": {"enabled": False}, "night": {"enabled": False}}}).json()
     dep = datetime.fromisoformat(body["departure"].replace("Z", "+00:00")).astimezone(UTC)
-    legacy = "plan:v3:" + stable_hash(
+    legacy = "plan:v5:" + stable_hash(
         {"o": [40.0, -100.0], "d": [42.0, -100.0], "t": dep.isoformat(), "w": 35_000, "i": 25}
     )
     assert plain["meta"]["plan_key"] == legacy == off["meta"]["plan_key"]

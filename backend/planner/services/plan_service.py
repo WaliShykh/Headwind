@@ -18,7 +18,7 @@ from ..domain.heatmap_grid import LATTICE_DEG, bilinear_corners, corridor_grid, 
 from ..domain.hos import Schedule
 from ..domain.levels import ALL_LEVELS
 from ..domain.models import Checkpoint, Route, TripRequest
-from ..domain.ranking import recommend, route_key
+from ..domain.ranking import FLOAT_NOISE_DP, recommend, route_key, trip_avg_risk, trip_miles
 from ..domain.risk import assess
 from ..domain.routes import route_samples
 from ..domain.summary import summarize
@@ -33,8 +33,15 @@ log = logging.getLogger("planner.plan")
 HEATMAP_HOURS = 49
 HOS_HEATMAP_MAX_HOURS = 120
 FORECAST_MAX_DAYS = 15
+# Weather is fetched for a fixed 7-day window from the departure date, so
+# every plan departing that day shares the same cached series per grid node.
+# 7 days covers the longest case (departure late in the day + ~70 h drive +
+# 48 h heatmap) and still counts as one Open-Meteo call per location.
 WEATHER_WINDOW_DAYS = 7
 
+# Plans computed at the same time (cache misses). Each holds a thread for a
+# few seconds and spends upstream quota, so beyond this we answer 503 at once
+# instead of queueing — and threads stay free for cached plans and /health.
 _compute_slots = threading.BoundedSemaphore(settings.PLANNER["MAX_CONCURRENT_PLANS"])
 
 
@@ -53,9 +60,10 @@ def plan_key(req: TripRequest) -> str:
         "w": req.load_lb,
         "i": req.interval_mi,
     }
+    # Only when an add-on is on, so plans without add-ons keep their keys.
     if req.addons and req.addons.cache_key():
         parts["a"] = req.addons.cache_key()
-    return "plan:v3:" + stable_hash(parts)
+    return "plan:v5:" + stable_hash(parts)
 
 
 def get_plan(req: TripRequest) -> tuple[dict, str]:
@@ -102,6 +110,7 @@ def _compute(req: TripRequest, key: str) -> tuple[dict, int]:
     departure = req.departure_utc.astimezone(UTC)
     dep_epoch = departure.timestamp()
 
+    # 1. Routes, leaving part of the budget for the weather fetch.
     cfg = settings.PLANNER
     with deadline.budget(cfg["PLAN_BUDGET_S"] - cfg["WEATHER_RESERVE_S"]):
         route_set, routes_cached = routing_service.get_routes(req.origin, req.destination, req.load_lb)
@@ -111,6 +120,8 @@ def _compute(req: TripRequest, key: str) -> tuple[dict, int]:
         raise RouteTooLong()
     t_routes = time.perf_counter()
 
+    # 2. Checkpoints, and the corridor grid where weather is fetched. Each
+    #    checkpoint is interpolated from the 4 grid nodes around it.
     addons = req.addons
     hos = addons.hos if addons else None
     placements = {r.id: place_checkpoints(r, req.interval_mi) for r in routes}
@@ -123,6 +134,7 @@ def _compute(req: TripRequest, key: str) -> tuple[dict, int]:
         extra |= {c for lat, lon in corridor for c, _ in bilinear_corners(lat, lon, k)}
     grid_cells = sorted(set(grid_cells).union(extra))
 
+    # 3. Weather window: covers every checkpoint ETA and 48 h of heatmap.
     longest = max(r.duration_s for r in routes)
     start, end = weather_window(departure, longest, datetime.now(UTC).date())
     wx = weather_service.fetch_cells(grid_cells, start, end)
@@ -130,6 +142,7 @@ def _compute(req: TripRequest, key: str) -> tuple[dict, int]:
         raise WeatherRateLimited() if wx.rate_limited else WeatherUnavailable()
     t_weather = time.perf_counter()
 
+    # 4. Pure compute: assess checkpoints, summarize, rank.
     def evaluate(r: Route, schedule: Schedule | None, shift_s: float = 0.0):
         base = dep_epoch + shift_s
         ps = placements[r.id] if schedule is None else place_checkpoints(r, req.interval_mi, schedule.stop_positions())
@@ -169,7 +182,7 @@ def _compute(req: TripRequest, key: str) -> tuple[dict, int]:
             schedule, search_log[r.id] = addon_service.place_stops(
                 r.duration_s,
                 hos,
-                lambda s, r=r: route_key(evaluate(r, s)[1]),
+                lambda s, r=r: route_key(evaluate(r, s)[1], r.distance_mi),
                 lambda: addon_deadline - time.perf_counter(),
             )
             schedules[r.id] = schedule
@@ -184,7 +197,8 @@ def _compute(req: TripRequest, key: str) -> tuple[dict, int]:
         heatmap_hours = min(HOS_HEATMAP_MAX_HOURS, max(HEATMAP_HOURS, longest_h + 6))
     heatmap_start = departure.replace(minute=0, second=0, microsecond=0)
     heatmap = _heatmap(grid_cells, wx.series, heatmap_start, spacing_deg, req.load_lb, heatmap_hours)
-    routes_json = [_route_json(r, cps, s) for r, cps, s in route_payloads]
+    trip_mi = trip_miles(summaries)
+    routes_json = [_route_json(r, cps, s, trip_mi) for r, cps, s in route_payloads]
     addon_warnings: list[str] = []
     addon_block: dict = {}
     if addons and addons.enabled():
@@ -198,6 +212,7 @@ def _compute(req: TripRequest, key: str) -> tuple[dict, int]:
         warnings.append("WEATHER_PARTIAL")
     warnings += addon_warnings
     degraded = wx.failed or any(s.incomplete for s in summaries) or "FEWER_ROUTES" in warnings
+    # Don't keep a degraded plan around: the next try may get full data.
     payload_ttl = 60 if degraded else cfg["PLAN_TTL_S"]
     if any(s.incomplete for s in summaries) and "WEATHER_PARTIAL" not in warnings:
         warnings.append("BEYOND_FORECAST")
@@ -266,7 +281,7 @@ def _bounds(routes: list[Route]) -> list[float]:
     return [round(min(lons), 5), round(min(lats), 5), round(max(lons), 5), round(max(lats), 5)]
 
 
-def _route_json(r: Route, cps: list[Checkpoint], s) -> dict:
+def _route_json(r: Route, cps: list[Checkpoint], s, trip_mi: float) -> dict:
     letter = chr(ord("A") + int(r.id[1:]) - 1)
     return {
         "id": r.id,
@@ -276,9 +291,9 @@ def _route_json(r: Route, cps: list[Checkpoint], s) -> dict:
         "duration_s": int(round(r.duration_s)),
         "geometry": r.display or encode_polyline(simplify(r.points, 25.0), 5),
         "summary": {
-            "miles_by_level": {lvl.slug: round(s.miles(lvl), 1) for lvl in ALL_LEVELS},
-            "unknown_mi": round(s.unknown_mi, 1),
-            "avg_risk": None if s.avg_risk is None else round(s.avg_risk, 3),
+            "miles_by_level": {lvl.slug: round(s.miles(lvl), FLOAT_NOISE_DP) for lvl in ALL_LEVELS},
+            "unknown_mi": round(s.unknown_mi, FLOAT_NOISE_DP),
+            "avg_risk": round(trip_avg_risk(s, trip_mi), FLOAT_NOISE_DP),
             "max_risk": None if s.max_risk is None else s.max_risk.slug,
             "incomplete": s.incomplete,
             "rank": s.rank,
@@ -346,7 +361,9 @@ def _apply_addons(addons, routes, route_payloads, routes_json, schedules, search
 
     if addons.departure_window:
         entries, complete = addon_service.departure_window(
-            routes, lambda r, shift, sched: route_key(evaluate(r, sched, shift)[1]), addons.hos
+            routes,
+            lambda r, shift, sched: route_key(evaluate(r, sched, shift)[1], min(x.distance_mi for x in routes)),
+            addons.hos,
         )
         for e in entries:
             e["departure"] = _iso(departure + timedelta(hours=e["offset_h"]))
@@ -400,7 +417,7 @@ def _heatmap(
                 levels.append(-1), wind.append(-1), rain.append(-1), snow.append(-1)
                 continue
             levels.append(int(assess(sample, load_lb).level))
-            wind.append(round(sample.wind_mph))
+            wind.append(math.floor(sample.wind_mph))
             rain.append(round(sample.rain_inhr * 100))
             snow.append(round(sample.snow_inhr * 100))
         last_known = max((h for h, v in enumerate(levels) if v >= 0), default=-1)
@@ -412,5 +429,6 @@ def _heatmap(
         "hours": hours,
         "coverage_hours": coverage,
         "spacing_deg": spacing_deg,
+        # [lat, lon, levels, wind whole mph rounded down, rain 0.01 in/hr, snow 0.01 in/hr], one value per hour
         "cells": out_cells,
     }

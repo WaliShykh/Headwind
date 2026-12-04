@@ -16,9 +16,10 @@ from planner.domain.summary import summarize
 from planner.domain.weather import HourlySeries, sample_at, sample_blended
 
 
-def summ(nt=0.0, sev=0.0, high=0.0, avg=0.5, dur=3600, unknown=0.0):
+def summ(nt=0.0, sev=0.0, high=0.0, mod=0.0, dur=3600, unknown=0.0):
     miles = {lvl: 0.0 for lvl in ALL_LEVELS}
-    miles[R.NO_TRAVEL], miles[R.SEVERE], miles[R.HIGH] = nt, sev, high
+    miles[R.NO_TRAVEL], miles[R.SEVERE], miles[R.HIGH], miles[R.MODERATE] = nt, sev, high, mod
+    avg = 0.5
     return RouteSummary(miles, unknown, avg, R.HIGH, dur, 100, unknown > 0)
 
 
@@ -38,7 +39,7 @@ def test_no_travel_dominates_severe():
     "a,b,word",
     [
         (dict(high=0), dict(high=5), "High"),
-        (dict(avg=0.2), dict(avg=0.3), "average risk"),
+        (dict(mod=20), dict(mod=30), "average risk"),
         (dict(dur=3000), dict(dur=3600), "travel time"),
     ],
 )
@@ -56,7 +57,7 @@ def test_unforecast_miles_rank_as_high():
 
 def test_route_with_no_forecast_at_all_ranks_after_forecast_routes():
     blank = RouteSummary({lvl: 0.0 for lvl in ALL_LEVELS}, 100.0, None, None, 3000, 100, True)
-    known = summ(high=100, avg=2.0, dur=4000)
+    known = summ(high=100, dur=4000)
     assert recommend([blank, known]).order == [1, 0]
 
 
@@ -169,18 +170,19 @@ def _cp(level, owned):
     return Checkpoint(placement, datetime.now(UTC), None, assessment)
 
 
-def test_destination_raises_max_risk_but_owns_no_miles():
+def test_no_travel_at_the_destination_counts_as_no_travel_miles():
     from planner.domain.summary import summarize
 
-    s = summarize([_cp(R.LOW, 25.0), _cp(R.NO_TRAVEL, 0.0)], 25.0, 1800)
-    assert s.max_risk == R.NO_TRAVEL and s.miles(R.NO_TRAVEL) == 0 and s.miles(R.LOW) == 25.0
+    s = summarize([_cp(R.LOW, 25.0), _cp(R.LOW, 5.0), _cp(R.NO_TRAVEL, 5.0)], 35.0, 1800)
+    assert s.miles(R.NO_TRAVEL) == 5.0 and s.miles(R.LOW) == 30.0
+    assert recommend([s]).advisory == "ALL_ROUTES_NO_TRAVEL"
 
 
-def test_destination_without_forecast_marks_route_incomplete():
+def test_destination_without_forecast_counts_its_miles_as_unknown():
     from planner.domain.summary import summarize
 
-    s = summarize([_cp(R.LOW, 25.0), _cp(None, 0.0)], 25.0, 1800)
-    assert s.incomplete is True and s.unknown_mi == 0
+    s = summarize([_cp(R.LOW, 25.0), _cp(R.LOW, 5.0), _cp(None, 5.0)], 35.0, 1800)
+    assert s.incomplete is True and s.unknown_mi == 5.0
 
 
 def test_advisories():

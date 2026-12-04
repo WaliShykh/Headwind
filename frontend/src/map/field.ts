@@ -10,9 +10,13 @@ interface Band {
 }
 
 export const BANDS: Record<FieldLayer, Band> = {
+  // Levels already include the load rules; round to the nearest level.
   risk: { starts: [0.5, 1.5, 2.5, 3.5], lowAlpha: [0.11, 0.11], soften: 0.12 },
+  // Spec: Moderate 25-34, High 35-44, Severe 45-54, No travel 55+ mph.
   wind: { starts: [25, 35, 45, 55], lowAlpha: [0, 0.22], soften: 0.8 },
+  // Spec: 0.10-0.24, 0.25-0.49, 0.50-1.00, over 1.00 in/hr.
   rain: { starts: [10, 25, 50, 100.5], lowAlpha: [0, 0.24], soften: 1.2 },
+  // Spec: 0.5-0.9, 1.0-1.9, 2.0-3.0, over 3.0 in/hr.
   snow: { starts: [50, 100, 200, 300.5], lowAlpha: [0, 0.24], soften: 4 },
 }
 
@@ -44,6 +48,7 @@ export function colourOf(layer: FieldLayer, v: number, out: Uint8ClampedArray | 
   let g = BAND_RGB[lvl][1]
   let b = BAND_RGB[lvl][2]
   let a = bandAlpha(band, lvl, v)
+  // Blend with the band below when just above an edge, so contours are smooth.
   if (lvl > 0) {
     const d = v - band.starts[lvl - 1]
     if (d < band.soften) {
@@ -100,6 +105,7 @@ export function buildGrid(h: Heatmap): FieldGrid {
       if (levels[t] < 0) continue
       const idx = t * plane + k
       values.risk[idx] = levels[t]
+      // Older cached plans carry levels only; leave the weather layers empty.
       if (wind) {
         values.wind[idx] = wind[t]
         values.rain[idx] = rain[t]

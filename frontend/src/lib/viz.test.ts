@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Checkpoint, Heatmap, RouteOption } from '../api/types'
 import { bandOf, buildGrid, colourOf, valuesAt } from '../map/field'
-import { corridorByHour, darkByHour, routeLevelsByHour, truckAt, tripSpan, worstMoment } from './timeline'
+import { RouteTrack, corridorByHour, darkByHour, routeLevelsByHour, truckAt, tripSpan, worstMoment } from './timeline'
 import { DEFAULT_HOS, fromSearch, hosProblems, toSearch } from './share'
 
 describe('field bands follow the spec thresholds', () => {
@@ -60,7 +60,26 @@ const route = {
   ],
 } as unknown as RouteOption
 
+const split = {
+  ...route,
+  checkpoints: [
+    cp(0, 0, 50, '2026-01-01T01:00:00Z', 'low'),
+    cp(1, 50, 25, '2026-01-01T02:00:00Z', 'low'),
+    { ...cp(2, 100, 25, '2026-01-01T03:00:00Z', 'no_travel'), kind: 'destination' as const },
+  ],
+} as unknown as RouteOption
+
 describe('timeline', () => {
+  it('the destination owns the last half of the final stretch', () => {
+    const before = truckAt(split, Date.parse('2026-01-01T02:15:00Z'))
+    expect(before.mile).toBeCloseTo(62.5)
+    expect(before.checkpoint?.index).toBe(1)
+    const last = truckAt(split, Date.parse('2026-01-01T02:45:00Z'))
+    expect(last.mile).toBeCloseTo(87.5)
+    expect(last.checkpoint?.index).toBe(2)
+    expect(routeLevelsByHour(split, '2026-01-01T01:00:00Z', 3)).toEqual(['low', 'low', 'no_travel'])
+  })
+
   it('places the truck by the checkpoint ETAs', () => {
     expect(truckAt(route, Date.parse('2026-01-01T00:30:00Z')).phase).toBe('waiting')
     const mid = truckAt(route, Date.parse('2026-01-01T02:30:00Z'))
@@ -120,6 +139,8 @@ describe('share links', () => {
     expect(fromSearch('?from=1,2,A&to=3,4,B&leave=2026-01-01T00:00:00Z&load=90000&every=25')).toBeNull()
     expect(fromSearch('?from=1,2,A&to=3,4,B&leave=2026-01-01T00:00:00Z&load=-1&every=25')).toBeNull()
     expect(fromSearch('?from=1,2,A&to=3,4,B&leave=2026-01-01T00:00:00Z&load=0&every=25')?.load_lb).toBe(0)
+    expect(fromSearch('?from=1,2,A&to=3,4,B&leave=2026-01-01T00:00:00Z&load=&every=25')).toBeNull()
+    expect(fromSearch('?from=1,2,A&to=3,4,B&leave=2026-01-01T00:00:00Z&every=25')).toBeNull()
     expect(fromSearch('?from=1,2,A&leave=2026-01-01T00:00:00Z&load=1&every=25')).toBeNull()
     expect(fromSearch('?from=x,2,A&to=3,4,B&leave=2026-01-01T00:00:00Z&load=1&every=25')).toBeNull()
   })
@@ -200,5 +221,15 @@ describe('driver clock rules (same as the server)', () => {
     [{ cycle_used_h: 70 }, []],
   ] as const)('%o -> %o', (patch, fields) => {
     expect(Object.keys(hosProblems({ ...ok, ...patch }))).toEqual(fields)
+  })
+})
+
+describe('RouteTrack.progress', () => {
+  it('places a road mile where the map draws it on a north-south route', () => {
+    const ns = { distance_mi: 843, geometry: '_gegE~h`oQyuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?yuf@?{uf@?yuf@?' } as unknown as RouteOption
+    const t = new RouteTrack(ns)
+    expect(t.progress(0)).toBe(0)
+    expect(t.progress(843)).toBeCloseTo(1)
+    expect(t.progress(421.5)).toBeCloseTo(0.478, 3)
   })
 })

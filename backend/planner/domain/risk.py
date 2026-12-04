@@ -76,6 +76,8 @@ def assess(weather: WeatherSample, load_lb: int) -> Assessment:
     base = max(wind, rain, snow)
     floor, rule = load_rule(weather.wind_mph, load_lb)
     level = max(base, floor)
+    # Only report the load rule when it is what decided the level. The ≥55 mph
+    # rule never escalates (wind alone is already No Travel), so it is omitted.
     if rule and floor > base:
         drivers.append(Driver("load_rule", floor, float(load_lb), rule))
 

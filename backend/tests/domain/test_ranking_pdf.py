@@ -24,18 +24,15 @@ def summary(*, low=0.0, moderate=0.0, high=0.0, severe=0.0, no_travel=0.0, unkno
     )
 
 
-def pdf_key(s: RouteSummary) -> tuple:
-    return (
-        round(s.miles_by_level[R.SEVERE], 1),
-        round(s.miles_by_level[R.HIGH], 1),
-        round(s.avg_risk, 3),
-        round(s.duration_s / 60),
-    )
+def pdf_key(s: RouteSummary, trip_mi: float) -> tuple:
+    risk = sum(int(level) * mi for level, mi in s.miles_by_level.items())
+    return (s.miles_by_level[R.SEVERE], s.miles_by_level[R.HIGH], risk / trip_mi, s.duration_s)
 
 
 def pdf_best(summaries: list[RouteSummary]) -> set[int]:
-    best = min(pdf_key(s) for s in summaries)
-    return {i for i, s in enumerate(summaries) if pdf_key(s) == best}
+    trip_mi = min(s.distance_mi for s in summaries)
+    keys = [pdf_key(s, trip_mi) for s in summaries]
+    return {i for i, k in enumerate(keys) if k == min(keys)}
 
 
 def picked(summaries: list[RouteSummary]) -> int:
@@ -45,10 +42,10 @@ def picked(summaries: list[RouteSummary]) -> int:
 def random_route(rng: random.Random) -> RouteSummary:
     return summary(
         low=rng.choice([0, 50, 100, 150]),
-        moderate=rng.choice([0, 0, 10, 25]),
-        high=rng.choice([0, 0, 10, 25]),
-        severe=rng.choice([0, 0, 0, 10]),
-        hours=rng.choice([3.0, 3.5, 4.0, 4.5]),
+        moderate=rng.choice([0, 0, 0.3, 10, 25]),
+        high=rng.choice([0, 0, 0.02, 10, 25]),
+        severe=rng.choice([0, 0, 0, 0.04, 10]),
+        hours=rng.choice([3.0, 3.5, 3.5 + 1 / 3600, 4.0, 4.5]),
     )
 
 
@@ -60,7 +57,7 @@ def test_app_picks_what_the_pdf_list_picks(seed):
         if all(sum(s.miles_by_level.values()) == 0 for s in routes):
             continue
         routes = [s if sum(s.miles_by_level.values()) else summary(low=100) for s in routes]
-        assert picked(routes) in pdf_best(routes), [pdf_key(s) for s in routes]
+        assert picked(routes) in pdf_best(routes), [s.miles_by_level for s in routes]
 
 
 @pytest.mark.parametrize(
@@ -75,6 +72,28 @@ def test_app_picks_what_the_pdf_list_picks(seed):
 def test_each_pdf_criterion_decides_in_order(a, b, winner, criterion):
     routes = [summary(**a), summary(**b)]
     assert picked(routes) == {"a": 0, "b": 1}[winner], criterion
+
+
+@pytest.mark.parametrize(
+    "a,b,reason",
+    [
+        (dict(severe=0.04, low=99.96), dict(high=5, low=95), "fewer Severe miles (0 vs 0.04)"),
+        (dict(high=0.02, low=99.98), dict(moderate=30, low=70), "fewer High miles (0 vs 0.02)"),
+        (dict(moderate=0.3, low=99.7, hours=3), dict(moderate=0.2, low=99.8, hours=4), "lower average risk"),
+        (dict(low=100, hours=3 + 2 / 3600), dict(low=100, hours=3 + 1 / 3600), "shorter travel time"),
+    ],
+)
+def test_no_tolerance_a_tiny_difference_still_decides(a, b, reason):
+    r = recommend([summary(**a), summary(**b)])
+    assert r.order[0] == 1
+    assert reason in r.reason
+
+
+def test_same_weather_on_a_longer_route_does_not_lower_its_average():
+    short = summary(low=2667, high=25, moderate=125, hours=44.73)
+    longer = summary(low=2704, high=25, moderate=125, hours=45.23)
+    r = recommend([longer, short])
+    assert r.order[0] == 1 and "shorter travel time" in r.reason
 
 
 def test_the_screenshot_case_detour_with_no_moderate_beats_the_fast_route():

@@ -136,6 +136,16 @@ def test_an_empty_truck_plans_and_no_load_rule_applies(client):
 
 
 @respx.mock
+def test_heatmap_wind_never_shows_a_higher_band_than_the_checkpoints(client):
+    respx.post(VALHALLA).mock(return_value=httpx.Response(200, json=valhalla_body(*THREE)))
+    respx.get(OPEN_METEO).mock(side_effect=open_meteo_responder(lambda lat, lon: 54.6))
+    d = post(client, trip_body(load_lb=0)).json()
+    assert {c["risk"] for r in d["routes"] for c in r["checkpoints"]} == {"severe"}
+    winds = {w for cell in d["heatmap"]["cells"] for w in cell[3] if w >= 0}
+    assert winds == {54}
+
+
+@respx.mock
 def test_weather_grid_spacing_is_in_meta_without_a_warning(client, settings):
     respx.post(VALHALLA).mock(return_value=httpx.Response(200, json=valhalla_body(*THREE)))
     respx.get(OPEN_METEO).mock(side_effect=open_meteo_responder())

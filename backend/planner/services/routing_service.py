@@ -24,8 +24,14 @@ TARGET_ROUTES = 3
 MAX_DETOUR_DURATION_RATIO = 1.5
 MAX_DETOUR_DISTANCE_RATIO = 1.6
 DETOUR_WAVE_SIZE = 3
+# Don't start a wave of detours with less time than this left: a wave that
+# can't finish only burns upstream quota.
 MIN_WAVE_BUDGET_S = 4.0
 DEGRADED_TTL_S = 120
+# Trips too long for one truck-routing request are routed as a chain of legs
+# along a car route's corridor. Each leg is kept this far inside the server's
+# straight-line limit, and a trucked route may not come out more than this
+# much longer than the corridor it follows (a bad snap at a seam adds a loop).
 LEG_LIMIT_FRACTION = 0.85
 MAX_TRUCKED_STRETCH = 1.25
 DISPLAY_TOLERANCE_M = 25.0

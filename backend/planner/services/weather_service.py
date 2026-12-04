@@ -54,6 +54,7 @@ def fetch_cells(cells: Iterable[Cell], start: date, end: date) -> WeatherResult:
     hits = len(unique) - len(missing)
 
     if missing and not _reserve_quota(len(missing)):
+        # Spending more would only earn 429s, for this plan and everyone else's.
         out.update({c: None for c in missing})
         log.warning("weather_quota_guard", extra={"cells": len(missing), "cache_hits": hits})
         return WeatherResult(series=out, cache_hits=hits, fetched=0, failed=len(missing), rate_limited=True)

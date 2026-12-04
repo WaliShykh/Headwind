@@ -67,11 +67,11 @@ def ranking_key(route: dict) -> tuple:
     s = route["summary"]
     m = s["miles_by_level"]
     return (
-        round(m["no_travel"], 1),
-        round(m["severe"], 1),
-        round(m["high"] + s["unknown_mi"], 1),
-        round(s["avg_risk"] if s["avg_risk"] is not None else 4.0, 3),
-        round((route["hos"]["elapsed_s"] if "hos" in route else route["duration_s"]) / 60),
+        m["no_travel"],
+        m["severe"],
+        round(m["high"] + s["unknown_mi"], 6),
+        s["avg_risk"],
+        route["hos"]["elapsed_s"] if "hos" in route else route["duration_s"],
     )
 
 
@@ -226,18 +226,16 @@ def verify(plan: dict, load_lb: int, interval: int, clocks: list[float] | None =
         ranking_key(best) == ranking_key(next(x for x in plan["routes"] if x["id"] == plan["recommended_route_id"])),
         f"recommended {plan['recommended_route_id']} but {best['id']} ranks best by the spec's order",
     )
+    # The PDF's own four criteria, nothing else. They decide alone whenever no
+    # route has No Travel or unforecast miles (the app's two documented
+    # additions); then the recommendation must be one the PDF ranks first.
     summaries = [x["summary"] for x in plan["routes"]]
     if all(s["miles_by_level"]["no_travel"] == 0 and s["unknown_mi"] == 0 for s in summaries):
 
         def pdf_key(route: dict) -> tuple:
             s, m = route["summary"], route["summary"]["miles_by_level"]
             travel = route["hos"]["elapsed_s"] if "hos" in route else route["duration_s"]
-            return (
-                round(m["severe"], 1),
-                round(m["high"], 1),
-                round(s["avg_risk"], 3),
-                round(travel / 60),
-            )
+            return (m["severe"], m["high"], s["avg_risk"], travel)
 
         chosen = next(x for x in plan["routes"] if x["id"] == plan["recommended_route_id"])
         r.check(

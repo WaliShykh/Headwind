@@ -18,6 +18,8 @@ def envelope(status: int, code: str, message: str, details=None, headers=None) -
     if details:
         body["error"]["details"] = details
     response = Response(body, status=status, headers=headers)
+    # Logged once here (with the request id); stop django.request logging a
+    # second, context-free line for every handled 5xx.
     response._has_been_logged = True
     return response
 
@@ -31,6 +33,8 @@ def _cause(exc: BaseException) -> dict:
 
 def exception_handler(exc, context):
     if isinstance(exc, AppError):
+        # Expected, self-correcting conditions (bad input, quota, busy) are
+        # warnings; an upstream outage or a bug is an error.
         expected = exc.status < 500 or getattr(exc, "retry_after", None)
         level = logging.WARNING if expected else logging.ERROR
         log.log(level, "app_error", extra={"code": exc.code, "status": exc.status, **_cause(exc)})

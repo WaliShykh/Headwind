@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import type { DepartureHour } from '../api/types'
-import { formatDayTime, formatMiles } from '../lib/format'
+import { formatDayTime, formatMiles, formatRiskPair } from '../lib/format'
 import { RISK_COLOR } from '../lib/risk'
 
 interface Props {
@@ -44,6 +44,9 @@ function DepartureWindowInner({ hours: all, routeId, routeLabel, onPick, tz }: P
   const name = routeLabel(routeId)
   const best = hours.reduce((b, e) => (better(e, b) ? e : b), hours[0])
   const now = hours[0]
+  // Bar height is the average risk, which every hour has (and which decides
+  // between hours with the same High-or-worse miles); colour is the worst
+  // level met. So a calm day still shows which hours are calmer.
   const peak = Math.max(0.05, ...hours.map((e) => e.avg_risk))
   const avg = (e: Hour) => e.avg_risk.toFixed(2)
   const later = `Leaving ${formatDayTime(best.departure, tz)} (${best.offset_h} h later)`
@@ -57,9 +60,11 @@ function DepartureWindowInner({ hours: all, routeId, routeLabel, onPick, tz }: P
   } else if (bad(best) < bad(now)) {
     sentence = `${later} cuts High-or-worse miles from ${formatMiles(bad(now))} to ${formatMiles(bad(best))}.`
   } else {
+    // Same High-or-worse miles as planned: it won on average risk.
     const lead = hours.every((e) => bad(e) === 0) ? 'Every hour is clear of High or worse. ' : ''
     const tail = !lead && bad(now) === 0 ? ' Like leaving as planned, it avoids High or worse.' : ''
-    sentence = `${lead}${later} has the lowest average risk, ${avg(best)} against ${avg(now)} as planned.${tail}`
+    const [x, y] = formatRiskPair(best.avg_risk, now.avg_risk)
+    sentence = `${lead}${later} has the lowest average risk, ${x} against ${y} as planned.${tail}`
   }
 
   return (
