@@ -131,22 +131,31 @@ function routeTags(fc: FeatureCollection<LineString>, routes: RouteOption[]): Fe
   const lines = fc.features.map((f) => f.geometry.coordinates as [number, number][])
   const thin = (c: [number, number][]) => c.filter((_, i) => i % Math.max(1, Math.ceil(c.length / 1500)) === 0)
   const others = lines.map((_, i) => lines.filter((__, j) => j !== i).flatMap(thin))
+  const lats = lines.flat().map((p) => p[1])
+  const span = Math.max(1e-6, Math.max(...lats) - Math.min(...lats))
+  const placed: [number, number][] = []
+  // A tag is a few lines of text to the right of its point: keep it off the tags
+  // already placed, or routes sharing most of their road stack theirs in one spot.
+  const clashes = (p: [number, number]) =>
+    placed.some((t) => Math.abs(p[1] - t[1]) < 0.09 * span && Math.abs(p[0] - t[0]) * Math.cos((p[1] * Math.PI) / 180) < 0.35 * span)
   return {
     type: 'FeatureCollection',
     features: routes.map((r, i) => {
       const c = lines[i]
       let best = c[Math.floor(c.length / 2)]
-      let bestD = -1
+      let bestD = -Infinity
       for (let k = 0; k <= 20; k++) {
         const p = c[Math.floor((c.length - 1) * (0.3 + 0.02 * k))]
         const kx = Math.cos((p[1] * Math.PI) / 180)
         let d = Infinity
         for (const q of others[i]) d = Math.min(d, ((p[0] - q[0]) * kx) ** 2 + (p[1] - q[1]) ** 2)
+        if (clashes(p)) d -= 1e6
         if (d > bestD) {
           bestD = d
           best = p
         }
       }
+      placed.push(best)
       return {
         type: 'Feature',
         properties: {
