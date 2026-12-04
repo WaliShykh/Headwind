@@ -1,0 +1,12 @@
+node_modules/
+frontend/dist/
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+.env
+.DS_Store
+.claude/settings.local.json
+scripts/.parking_cache/
+.idea/
+.ruff_cache/
